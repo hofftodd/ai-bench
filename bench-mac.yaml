@@ -135,6 +135,17 @@ backends:
     args: [--n-gpu-layers, 99, --flash-attn, auto, --jinja, --parallel, 4]
     startup_timeout: 1800
 
+  # llama.cpp master at 9c003a9 (2026-11-25), which has Inkling 2 merged (#32217, plus #32218 DSpark and
+  # the #32948/#33053 graph follow-ups), built as a worktree in ~/src/llama.cpp-master-inkling2. Its
+  # attention needs no new ops, so it all runs on Metal (unlike #32187's banded op, CPU only). F16 KV
+  # cache, as for metal-inkling2.
+  metal-inkling2-master:
+    type: llama-server
+    binary: ~/src/llama.cpp-master-inkling2/build/bin/llama-server
+    port: 5899
+    args: [--n-gpu-layers, 99, --flash-attn, auto, --jinja, --parallel, 4]
+    startup_timeout: 1800
+
   # sushi (MLX, https://github.com/beamivalice/sushi, Homebrew beamivalice/tap). Serves one pack; the
   # model's `gguf:` holds the pack directory. Qwen/MiMo run their native MTP head by default.
   sushi:
@@ -151,6 +162,14 @@ backends:
     port: 8000
     startup_timeout: 1800
 
+  # The same DwarfStar without --batched-session: one request at a time. DSpark needs it, since session
+  # batching turns DSpark off; plain models on it are the control for the DSpark runs (2026-12-01).
+  ds4-single:
+    type: process
+    start: ds4-server --metal -m {gguf} --host {host} --port {port} -c 262144
+    port: 8000
+    startup_timeout: 1800
+
   # oMLX (https://github.com/jundot/omlx, Homebrew jundot/omlx), MLX. Serves every model directory under
   # {gguf} (~/models/omlx holds symlinks named after the model ids). Up to 8 requests at once by default.
   # Its SSD prompt cache goes to one folder capped at 50 GB: left to itself it grew to ~1 TB over the
@@ -160,6 +179,16 @@ backends:
     start: omlx serve --model-dir {gguf} --host {host} --port {port} --headless
            --paged-ssd-cache-dir ~/.omlx/cache/aibench --paged-ssd-cache-max-size 50GB
     port: 8010
+    startup_timeout: 1800
+
+  # oMLX 0.8.4 (2026-11-26) in its own venv (~/src/omlx-0.8.4/.venv, from the release wheel), beside Homebrew's
+  # 0.8.0 that ai-swap uses: faster DeepSeek V4.1 with several requests, and Lightning MTP reads Engram pages ahead.
+  # Shares ~/.omlx/model_settings.json with 0.8.0; its own port and SSD cache folder.
+  omlx-084:
+    type: process
+    start: ~/src/omlx-0.8.4/.venv/bin/omlx serve --model-dir {gguf} --host {host} --port {port} --headless
+           --paged-ssd-cache-dir ~/.omlx/cache/aibench-084 --paged-ssd-cache-max-size 50GB
+    port: 8011
     startup_timeout: 1800
 
   # Splash 1.7.0 (https://github.com/incoai/splash, Homebrew incoai/tap/splash): Metal engine with DFlash2
@@ -246,6 +275,17 @@ models:
     max_tokens: 32768
     params: {temperature: 1.0, top_p: 1.0, top_k: 0, min_p: 0.0}
     args: [--ctx-size, 196608, --chat-template-kwargs, '{"reasoning_effort":"high"}']
+
+  # The same model and settings on mainline llama.cpp (metal-inkling2-master), with unsloth's re-uploaded
+  # UD-Q2_K_XL (2026-11-20; its metadata carries both #32187's and #32217's key names). A separate key so
+  # these results don't mix with the provisional #32187 run above.
+  inkling-2-small-mainline:
+    backend: metal-inkling2-master
+    id: inkling-2-small
+    gguf: ~/models/inkling-2-small/UD-Q2_K_XL/Inkling-2-Small-UD-Q2_K_XL-00001-of-00006.gguf
+    max_tokens: 32768
+    params: {temperature: 1.0, top_p: 1.0, top_k: 0, min_p: 0.0}
+    args: [--ctx-size, 270336, --chat-template-kwargs, '{"reasoning_effort":"high"}']   # 4 slots x 67584: full 64k max_tokens per request
 
   # Nemotron 3.5 Super VL 120B-A12B (NVIDIA, Oct 2026): hybrid Mamba MoE (nemotron_h_moe), 12B active.
   # ggml-org Q4_0 (72 GB) with its MTP drafter; no mmproj, so text only. Needs b12192. The model card
@@ -335,6 +375,31 @@ models:
     gguf: ~/models/ds4/DeepSeek-V4-Flash-Q4KExperts-F16HC-F16Compressor-F16Indexer-Q8Attn-Q8Shared-Q8Out-chat-v2-imatrix-0731.gguf
     max_tokens: 32768
     params: {temperature: 1.0, top_p: 1.0}
+
+  # DwarfStar experiments (2026-12-01). ds4-mxfp4: antirez's GGUF that keeps DeepSeek's released MXFP4 routed experts
+  # instead of requantizing them (145.3 GiB against Q4K's 153.3). ds4-q4-single: Q4K without session batching, the
+  # control for DSpark. ds4-q4-dspark: DSpark speculative decoding with the 0731 support GGUF (5.6 GiB); by default
+  # it accepts drafts that match the target's greedy pick, -exact keeps the ordinary sampling distribution.
+  # Dec 2: DSpark was 7–12% slower and MXFP4 scored lower (ANALYSIS-mac.md), so both GGUFs were deleted from
+  # ~/models/ds4; re-download them (ds4-download) before running ds4-mxfp4 or the dspark models again.
+  ds4-mxfp4:
+    backend: ds4
+    id: deepseek-v4-flash
+    gguf: ~/models/ds4/DeepSeek-V4-Flash-MXFP4Experts-F16HC-F16Compressor-F16Indexer-Q8Attn-Q8Shared-Q8Out-chat-v2-mxfp4-0731.gguf
+    max_tokens: 32768
+    params: {temperature: 1.0, top_p: 1.0}
+  ds4-q4-single: &ds4-q4-single
+    backend: ds4-single
+    id: deepseek-v4-flash
+    gguf: ~/models/ds4/DeepSeek-V4-Flash-Q4KExperts-F16HC-F16Compressor-F16Indexer-Q8Attn-Q8Shared-Q8Out-chat-v2-imatrix-0731.gguf
+    max_tokens: 32768
+    params: {temperature: 1.0, top_p: 1.0}
+  ds4-q4-dspark:
+    <<: *ds4-q4-single
+    args: [--mtp-model, /Users/thoffman/models/ds4/DeepSeek-V4-Flash-DSpark-support-0731.gguf, --dspark]
+  ds4-q4-dspark-exact:
+    <<: *ds4-q4-single
+    args: [--mtp-model, /Users/thoffman/models/ds4/DeepSeek-V4-Flash-DSpark-support-0731.gguf, --dspark, --mtp-exact-sampling]
 
   # sushi packs (`sushi pull`, into ~/.sushi/models). Sampling: each model's vendor defaults.
   sushi-qwen3.8-flash-next-4bpw:     # the model Strata/Avalon ran on the R9700 (at ~3 bits)
@@ -552,6 +617,21 @@ models:
     <<: *omlx-ds41
     params: {temperature: 1.0, top_p: 1.0, extra_body: {thinking_budget: 24576}}
 
+  # The same V4.1 build on oMLX 0.8.4 (2026-11-28): MTP off, MTP on (Lightning MTP, adaptive depth, ~7.5 GiB more),
+  # and MTP on with INT8-activation prefill (a8_prefill_enabled, M5 only). Separate ids (symlinks in ~/models/omlx)
+  # so each keeps its own settings in ~/.omlx/model_settings.json; Engram stays on the SSD for all three.
+  # NOT RUN: on 2026-11-28 V4.1 no longer loaded on either oMLX 0.8.4 or 0.8.0 (macOS SIGKILLs it mid-load at
+  # ~120 GiB RSS, no request in flight); it fit with only 1.5-4 GB spare on Nov 20. Dropped for now.
+  omlx084-deepseek-v4.1-flash: &omlx084-ds41
+    <<: *omlx-ds41
+    backend: omlx-084
+  omlx084-deepseek-v4.1-flash-mtp:
+    <<: *omlx084-ds41
+    id: deepseek-v4.1-flash-oq25h-mtp
+  omlx084-deepseek-v4.1-flash-mtp-a8:
+    <<: *omlx084-ds41
+    id: deepseek-v4.1-flash-oq25h-mtp-a8
+
 suites:                     # copied from bench.yaml so the settings match exactly
   speed-quick:
     type: throughput
@@ -564,6 +644,19 @@ suites:                     # copied from bench.yaml so the settings match exact
     gen_tokens: 128
     repeats: 2
     ignore_eos: false
+  speed-prose-eos:            # speed-quick-eos with 512 tokens out, so a drafter has room to show; prose drafts poorly
+    type: throughput
+    prompt_tokens: [512, 8192]
+    gen_tokens: 512
+    repeats: 2
+    ignore_eos: false
+  speed-code-eos:             # the same asking for a long Python module, where drafters accept the most
+    type: throughput
+    prompt_tokens: [512, 8192]
+    gen_tokens: 512
+    repeats: 2
+    ignore_eos: false
+    task: code
   terminal-quick:             # agentic: bash/write_file tool calls in a Docker sandbox (copied from bench.yaml)
     type: terminal
     tasks: [log-error-report, kill-rogue, git-restore-file, csv-summary, fix-c-build, merge-conflict]

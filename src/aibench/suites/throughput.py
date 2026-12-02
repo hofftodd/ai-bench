@@ -39,25 +39,36 @@ def _label(n: int) -> str:
     return f"{n // 1024}k" if n >= 1024 and n % 1024 == 0 else str(n)
 
 
+_TASKS = {
+    "story": "Write a long, detailed story inspired by the notes above.",
+    "code": "Ignore the notes above. Write a complete, long Python module (code only, no explanation) that implements "
+            "an in-memory key-value store with transactions, TTL expiry, an LRU eviction policy, a small command-line "
+            "interface, and thorough unittest tests for every feature.",
+}
+
+
 @suite("throughput")
 class ThroughputSuite(Suite):
     description = "Prefill & decode tok/s and TTFT at several prompt lengths (optionally concurrent)"
 
     def __init__(self, key, prompt_tokens=(512, 4096, 16384), gen_tokens=256, repeats=3,
-                 concurrency=(1,), ignore_eos=True, **options):
+                 concurrency=(1,), ignore_eos=True, task="story", **options):
         super().__init__(key, **options)
         self.prompt_tokens = sorted(int(x) for x in prompt_tokens)
         self.gen_tokens = int(gen_tokens)
         self.repeats = int(repeats)
         self.concurrency = sorted(int(c) for c in concurrency)
         self.ignore_eos = ignore_eos
+        if task not in _TASKS:
+            raise ValueError(f"throughput task must be one of {sorted(_TASKS)}, not {task!r}")
+        self.task = task   # what the model is asked to write: drafters accept far more on code than on prose
         self.rng = random.Random(1234)
         self.estimated_prompt = False
 
     def _messages(self, n_words: int) -> list[dict]:
         body = f"Session {uuid.uuid4().hex}.\n\nNotes:\n{_filler(n_words, self.rng)}" if n_words else \
             f"Session {uuid.uuid4().hex}."
-        return [{"role": "user", "content": body + "\n\nWrite a long, detailed story inspired by the notes above."}]
+        return [{"role": "user", "content": body + "\n\n" + _TASKS[self.task]}]
 
     async def _gen(self, ctx: RunContext, n_words: int, max_tokens: int) -> GenResult:
         return await ctx.backend.generate(ctx.model, GenRequest(
