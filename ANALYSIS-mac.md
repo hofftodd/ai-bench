@@ -2,7 +2,7 @@
 
 The first sweep on the Mac Studio (Apple M5 Ultra, 256 GB unified memory), Nov 3–6, 2026: three of the R9700's models on llama.cpp (Metal), DeepSeek V4 Flash on [DwarfStar](https://github.com/antirez/ds4) (`ds4`), three large MoE models on [sushi](https://github.com/beamivalice/sushi) (MLX), then Qwen3.8-Flash-Next on llama.cpp and on [oMLX](https://github.com/jundot/omlx) (MLX), and Inkling-Small on oMLX. Nov 18–20 added Strata's settings on oMLX (a thinking budget and greedy decoding), 60-problem LiveCodeBench runs, Laguna S 2.1 and the [Splash](https://github.com/incoai/splash) engine; Nov 20 added DeepSeek V4.1 Flash on oMLX 0.8.0, Nov 21 a recheck of oMLX's native kernels, Nov 23–24 flint on Splash with several agents and Ripple's DFlash2 drafter, and Nov 24–25 Splash 1.7.2 with Inkling 2 Mini. The numbers are in [RESULTS-mac.md](RESULTS-mac.md); [ANALYSIS-compare.md](ANALYSIS-compare.md) sets them against the R9700. Last updated 2026-11-25.
 
-> **[Nov 24–25](#nov-2425-splash-172-and-inkling-2-mini) is the newest:** Inkling 2 Mini on Splash 1.7.2 matches flint's LiveCodeBench score and joins ai-swap as a second executor, but stays 2–3 problems behind qwen3.8-27b at 64k and 128k; flint stays on 1.7.0. **[Nov 23–24](#nov-2324-flint-moves-to-splash-ripples-drafter):** flint moves to Splash in ai-swap, flint on the 60-problem LiveCodeBench, and Ripple's DFlash2 drafter (1.4–1.9× on one request, no change batched). **[Nov 20](#nov-20-deepseek-v41-omlxs-kernels-inkling-2):** DeepSeek V4.1 Flash, oMLX's native kernels, and why Inkling 2 Small doesn't run here. **Section 0 (Nov 18–20)** changed the picks in section 4. Section 1 covers LiveCodeBench at 64k and 128k, plus later runs: Qwen3.8-Flash-Next on llama.cpp and oMLX, Inkling-Small on oMLX, [Ripple-65B Preview](#ripple-65b-preview), the [oMLX verdict](#should-we-lean-on-omlx) with its 6-bit check, and the [terminal suite](#tool-calling-the-terminal-suite). Sections 2–3 are from the first (32k) sweep; section 4 has the picks. The kernels stay (rechecked Nov 21). What's next is in [section 3](#3-what-to-run-next-on-this-machine).
+> **[Dec 1–2](#dec-12-dwarfstar-dspark-and-mxfp4) is the newest:** DwarfStar's DSpark drafter makes DeepSeek V4 Flash slower, and the MXFP4 build is 2% faster but scores lower, so ai-swap keeps ds4-q4; DeepSeek V4.1 Flash no longer loads and is dropped for now. **[Nov 24–25](#nov-2425-splash-172-and-inkling-2-mini):** Inkling 2 Mini on Splash 1.7.2 matches flint's LiveCodeBench score and joins ai-swap as a second executor, but stays 2–3 problems behind qwen3.8-27b at 64k and 128k; flint stays on 1.7.0. **[Nov 23–24](#nov-2324-flint-moves-to-splash-ripples-drafter):** flint moves to Splash in ai-swap, flint on the 60-problem LiveCodeBench, and Ripple's DFlash2 drafter (1.4–1.9× on one request, no change batched). **[Nov 20](#nov-20-deepseek-v41-omlxs-kernels-inkling-2):** DeepSeek V4.1 Flash, oMLX's native kernels, and why Inkling 2 Small doesn't run here. **Section 0 (Nov 18–20)** changed the picks in section 4. Section 1 covers LiveCodeBench at 64k and 128k, plus later runs: Qwen3.8-Flash-Next on llama.cpp and oMLX, Inkling-Small on oMLX, [Ripple-65B Preview](#ripple-65b-preview), the [oMLX verdict](#should-we-lean-on-omlx) with its 6-bit check, and the [terminal suite](#tool-calling-the-terminal-suite). Sections 2–3 are from the first (32k) sweep; section 4 has the picks. The kernels stay (rechecked Nov 21). What's next is in [section 3](#3-what-to-run-next-on-this-machine).
 
 **In short:**
 
@@ -29,6 +29,25 @@ The first sweep on the Mac Studio (Apple M5 Ultra, 256 GB unified memory), Nov 3
 - **No throttling.** macOS logged no thermal or performance warnings over about 70 hours of near-continuous load, and llama-bench speeds before and after long runs agree within 2%.
 
 ---
+
+## Dec 1–2: DwarfStar DSpark and MXFP4
+
+Queue `queues/mac-queue-ds4-exp.sh`, from the recommendations in [reports/DeepSeek Flash Mac optimization.md](reports/DeepSeek%20Flash%20Mac%20optimization.md). All on DwarfStar build b3f5018 (upstream unchanged since), at temperature 1.0. Two new throughput suites, `speed-prose-eos` and `speed-code-eos`, stop at end-of-sequence and ask for a story or for code (`task: code` in `throughput.py`), since a drafter's acceptance rate depends on the text.
+
+Decode speed with a 512-token answer (tok/s, prose / code):
+
+| Setup | Speed | Against ds4-q4 |
+|---|---|---|
+| ds4-q4 (ai-swap's `--batched-session 4`) | 61.8 / 61.9 | — |
+| ds4-q4-single (no batching) | 61.5 / 61.2 | same |
+| ds4-q4-dspark (`--mtp-model … --dspark`) | 56.3 / 54.4 | 9–12% slower |
+| ds4-q4-dspark-exact (`--mtp-exact-sampling`) | 57.4 / 56.5 | 7–9% slower |
+| ds4-mxfp4 (MXFP4 experts) | 63.1 / 62.9 | 2% faster |
+
+- **DSpark is a net loss on this build,** even on code. It keeps quality (100% on humaneval-quick). `--batched-session` turns it off, so it would also cost ai-swap its batching.
+- **MXFP4 scores lower:** 80.0% on LiveCodeBench at 64k (24 of 30; 10 of 15 hard) against ds4-q4's 93.3%, and 92.6% on terminal-x3 (50 of 54) against 100%, in about the same time (182 and 37 minutes). It prefills 13% faster (853 against 755 tok/s at 1k). The LCB gap is 4 problems, partly noise, but both suites moved the same way and it lands below even the Q2 build (86.7%). Not worth 2% decode. The 156 GB GGUF was deleted.
+- **Batching adds no throughput on either quant.** With 1, 2, 4 and 8 requests in flight the total falls: 48.7, 44, 39 and 36 tok/s (ds4-q4: 36.2 at 8). `--batched-session 4` only lets requests share the server.
+- **DeepSeek V4.1 Flash no longer loads.** On oMLX 0.8.4 (with MTP) and on ai-swap's 0.8.0, macOS kills the server (exit 137) at about 120 GiB resident with free memory at zero, mid-load. Its entries in `bench-mac.yaml` are marked NOT RUN.
 
 ## Nov 24–25: Splash 1.7.2 and Inkling 2 Mini
 

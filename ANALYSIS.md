@@ -18,6 +18,23 @@ An analysis of the first full sweep: 10 models on the R9700 (32 GB, llama.cpp b1
 
 ---
 
+## Dec 1–2: Caveling-2-Mini
+
+Queue `queues/r9700-caveling.sh`. [Caveling-2-Mini](https://huggingface.co/caveman-so) is Inkling 2 Mini with its attention retrained to reason about 43% shorter at the same accuracy (the authors' claim). Its GGUFs use the `inkling2_loop` arch, which Unsloth's b12588 (ai-swap's) can't load, so both models ran on llama.cpp 9fcc40d3d4 without a drafter: Caveling's official Q4_K_M against ggml-org's base IQ4_NL, both at medium effort and temperature 1.0.
+
+| | caveling-2-mini-medium | inkling-2-mini-ggml-medium |
+|---|---|---|
+| LiveCodeBench at 64k | **46.7%** (60% medium, 33% hard) | **73.3%** (87% medium, 60% hard) |
+| Cut off at 32k | 4 | 6 |
+| Average output | 18.6k tokens | 26.7k tokens |
+| LCB time | 191 min | 247 min |
+| terminal-x3 | 100% in 28 min (1,040 tokens/task) | 100% in 48 min (2,352) |
+| Decode at 64k | 29.8 tok/s | 35.6 tok/s |
+
+- **The shorter reasoning costs 8 of 30 problems** on LiveCodeBench, so the "same accuracy" claim doesn't hold here. It decodes 16–20% slower (the retrained attention stays in BF16).
+- **On terminal tasks it matched the base and finished 42% sooner,** with less than half the output. A narrower agent-only trial could still be worth it; for coding it isn't. Its model files were deleted and its `bench.yaml` entry removed.
+- **The base scored the same 73.3% on 9fcc40d** as on Unsloth's quant and b12588 with a drafter in November, in 247 minutes against 344.
+
 ## Nov 24–25: Inkling 2 Mini on Strata
 
 Queues `queues/r9700-inkling-strata.sh` and `queues/r9700-inkling-strata-nocap.sh`. Strata 0.2.19 added a separate engine for Inkling 2 Mini (`strata-inkling`). We updated Strata to 0.2.21, which moves the engine from 0.1.48 to 0.1.67 (the old one is kept for rollback), and ran Strata's own SQ-20 pack (19.35 GB, bit-exact with the official weights in Strata's tests) with its built-in DSpark drafter. Settings: 3 requests at 80k context (4 at 128k needs 34.6 GB for the KV cache alone), and effort medium sent explicitly, because Strata's default for Inkling is `none`.
