@@ -73,6 +73,16 @@ backends:
            --cache-type-k, q8_0, --cache-type-v, q8_0, --device, ROCm0]
     pre: ['curl -s -H "X-AI-Swap-Lock: $AI_SWAP_LOCK" -H "Authorization: Bearer $AI_SWAP_API_KEY" http://localhost:8080/unload']
 
+  # llama.cpp 9fcc40d3d4 (~/src/llama.cpp-9fcc40d, ROCm, 2026-11-30; build script build-rocm.sh there), which loads
+  # ggml-org's inkling2_loop GGUFs. No drafter; otherwise ai-swap's inkling-2-mini-llamacpp flags.
+  llamacpp-9fcc40d:
+    type: llama-server
+    binary: ~/src/llama.cpp-9fcc40d/build-rocm/bin/llama-server
+    port: 5897
+    args: [--n-gpu-layers, 99, --threads, 16, --flash-attn, auto, --jinja, --cache-type-k, q8_0, --cache-type-v, q8_0,
+           -c, 262144, --device, ROCm0, -ub, 128]
+    pre: ['curl -s -H "X-AI-Swap-Lock: $AI_SWAP_LOCK" -H "Authorization: Bearer $AI_SWAP_API_KEY" http://localhost:8080/unload']
+
   # Avalon (llama.cpp fork for Qwen3.8-Flash-Next, https://github.com/freriadoc/Avalon), built for gfx1201
   # in ~/src/Avalon (main includes 2d16e18cc, the fix for the R9700's first-request hang). Experts stay
   # mmap'd in RAM, a cache of the hottest ones fills the free VRAM. Flags are the README's run command
@@ -115,6 +125,15 @@ backends:
     start: ~/src/radiance-main/build/bin/radiance --config ~/models-test/radiance/{model_id}.yaml
     port: 8095
     env: {RADIANCE_HOME: ~/src/radiance-main/build/radiance_home, GPU_MAX_ALLOC_PERCENT: "100", GPU_MAX_HEAP_SIZE: "100"}
+    pre: ['curl -s -H "X-AI-Swap-Lock: $AI_SWAP_LOCK" -H "Authorization: Bearer $AI_SWAP_API_KEY" http://localhost:8080/unload']
+    startup_timeout: 1800
+  # Radiance 2.3.0 (3b13fd32, 2026-11-26), worktree ~/src/radiance-2.3.0: adds Inkling 2 Mini (IQR-V4 experts,
+  # DFlash2 drafter), Qwen3.8-27B draft trees, and wider bf16 head kernels for batched decode on gfx1201.
+  radiance-2.3:
+    type: process
+    start: ~/src/radiance-2.3.0/build/bin/radiance --config ~/models-test/radiance/{model_id}.yaml
+    port: 8095
+    env: {RADIANCE_HOME: ~/src/radiance-2.3.0/build/radiance_home, GPU_MAX_ALLOC_PERCENT: "100", GPU_MAX_HEAP_SIZE: "100"}
     pre: ['curl -s -H "X-AI-Swap-Lock: $AI_SWAP_LOCK" -H "Authorization: Bearer $AI_SWAP_API_KEY" http://localhost:8080/unload']
     startup_timeout: 1800
 
@@ -249,6 +268,20 @@ models:
       top_k: 0
       min_p: 0.0
       extra_body: {chat_template_kwargs: {reasoning_effort: medium}}
+  # ggml-org's Inkling 2 Mini IQ4_NL on llama.cpp 9fcc40d without a drafter, at inkling-2-mini-medium's effort
+  # and sampling. (Caveling-2-Mini, run against it on 2026-12-01, scored 46.7% LCB-64k to this one's 73.3%; dropped.)
+  inkling-2-mini-ggml-medium:
+    backend: llamacpp-9fcc40d
+    id: inkling-2-mini
+    gguf: ~/models/inkling-2-mini-ggml/Inkling-2-Mini-IQ4_NL.gguf
+    max_tokens: 32768
+    params:
+      temperature: 1.0
+      top_p: 1.0
+      top_k: 0
+      min_p: 0.0
+      extra_body: {chat_template_kwargs: {reasoning_effort: medium}}
+
   # ThinkingCap at reasoning_effort medium (TODO: does it keep its terminal-x3 score with less thinking,
   # as qwen3.8-27b-medium did: 92.6% in 11.7 min?). Sent per request, like qwen3.8-27b-medium.
   thinkingcap-qwen3.8-27b-medium:
@@ -360,6 +393,19 @@ models:
     backend: radiance
     id: qwen3.6-35b-a3b-iq8r
     gguf: null
+
+  # Inkling 2 Mini on Radiance 2.3.0, one card: StillDeadcode/inkling-2-mini-iq4r-v4 (14.43 GiB), DFlash2 drafter at
+  # depth 7 with draft-window adaptive, i8 KV, 8 sequences. Effort medium and sampling as strata-inkling-2-mini-medium.
+  radiance-inkling-2-mini-medium:
+    backend: radiance-2.3
+    id: inkling-2-mini-iq4r
+    max_tokens: 32768
+    params:
+      temperature: 1.0
+      top_p: 1.0
+      top_k: 0
+      min_p: 0.0
+      extra_body: {chat_template_kwargs: {reasoning_effort: medium}}
 
 suites:
   speed:
