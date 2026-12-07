@@ -1,6 +1,6 @@
 # Architecture
 
-aibench is a small async Python CLI (about 4,000 lines). It runs a matrix of **models × suites** against inference servers, one model at a time, and writes every result to a JSON file. Reporting and the dashboard only read those files, so they never need a model or a GPU.
+aibench is a small async Python CLI (about 4,400 lines). It runs a matrix of **models × suites** against inference servers, one model at a time, and writes every result to a JSON file. Reporting and the dashboard only read those files, so they never need a model or a GPU.
 
 ```
                 bench.yaml
@@ -32,6 +32,7 @@ src/aibench/
   report.py                 flattens runs into a table: latest result per (hardware, backend, model, suite)
   dashboard.py              flattens runs into the dashboard's CSV and RESULTS.md; serves dashboard/
   sysinfo.py                host and GPU discovery (amdgpu sysfs, nvidia-smi); background GpuSampler
+  reserve.py                holds ai-swap's reservation lock for a run, so other clients can't swap models mid-run
   backends/
     base.py                 Backend ABC, GenRequest, GenResult (tokens, timings)
     openai_compat.py        OpenAI chat completions with streaming; reads llama.cpp server timings
@@ -47,6 +48,8 @@ src/aibench/
     _lcb_runner.py          subprocess grader for LiveCodeBench (stdin/stdout and LeetCode-style)
     terminal.py             agentic bash/write_file loop in Docker, plus selftest
     terminal_tasks/*.yaml   the 18 built-in terminal tasks
+    tbench.py               Terminal-Bench 2 through Harbor's terminus-2 agent; containers on any Docker context
+    reasoning.py            answer-only suites: GPQA (multiple choice) and AIME (integer answers)
 plugins/                    user plugins; every *.py is imported at startup
 tasks/                      custom code-jsonl tasks
 dashboard/                  static dashboard (see below)
@@ -83,6 +86,9 @@ These are cached in `~/.cache/aibench` (override with `AIBENCH_CACHE`):
 
 - EvalPlus HumanEval+ and MBPP+ datasets, from GitHub releases.
 - LiveCodeBench `code_generation_lite` releases, from Hugging Face (~135 MB each).
+- Terminal-Bench 2 task definitions, through `harbor datasets download` (to `~/.cache/aibench/tbench/`). The tasks' container images are pulled by the Docker host that runs them.
+- GPQA (`gpqa_diamond.csv`), from Hugging Face. The dataset is gated: accept its terms on Hugging Face, and the suite uses the token in `HF_TOKEN` or `~/.cache/huggingface/token`.
+- AIME 2025 and 2026 (MathArena's copies), through the Hugging Face datasets-server API.
 
 ## Dashboard
 
@@ -147,4 +153,5 @@ These are outside the repo but the benchmark depends on them:
 - **llama-config** (`~/.local/bin/llama-config`): regenerates the llama-swap config from the GGUFs under `~/models`, fitting the context size to VRAM, and repoints local clients. It always restarts llama-swap, so never run it during a benchmark.
 - **Strata** (`strata` CLI): a Rust/HIP engine for Qwen3.8-Flash-Next, started and stopped by the `strata` process backend on port 8090.
 - **Docker**: needed by the terminal suites and by `sandbox: docker`.
+- **Harbor** (`uv tool install harbor`): Terminal-Bench 2's harness, used by the `tbench` suite. Its containers run on the Docker context named by `docker_context` (mini-ubuntu2, an x86 Docker host, for both machines).
 - **Models** live under `~/models/<name>/` and are synced to the NAS with unison (`~/.unison/models.prf`).

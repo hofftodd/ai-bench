@@ -1,11 +1,15 @@
 # Analysis of the Mac Studio runs
 
-The first sweep on the Mac Studio (Apple M5 Ultra, 256 GB unified memory), Nov 3–6, 2026: three of the R9700's models on llama.cpp (Metal), DeepSeek V4 Flash on [DwarfStar](https://github.com/antirez/ds4) (`ds4`), three large MoE models on [sushi](https://github.com/beamivalice/sushi) (MLX), then Qwen3.8-Flash-Next on llama.cpp and on [oMLX](https://github.com/jundot/omlx) (MLX), and Inkling-Small on oMLX. Nov 18–20 added Strata's settings on oMLX (a thinking budget and greedy decoding), 60-problem LiveCodeBench runs, Laguna S 2.1 and the [Splash](https://github.com/incoai/splash) engine; Nov 20 added DeepSeek V4.1 Flash on oMLX 0.8.0, Nov 21 a recheck of oMLX's native kernels, Nov 23–24 flint on Splash with several agents and Ripple's DFlash2 drafter, and Nov 24–25 Splash 1.7.2 with Inkling 2 Mini. The numbers are in [RESULTS-mac.md](RESULTS-mac.md); [ANALYSIS-compare.md](ANALYSIS-compare.md) sets them against the R9700. Last updated 2026-11-25.
+The first sweep on the Mac Studio (Apple M5 Ultra, 256 GB unified memory), Nov 3–6, 2026: three of the R9700's models on llama.cpp (Metal), DeepSeek V4 Flash on [DwarfStar](https://github.com/antirez/ds4) (`ds4`), three large MoE models on [sushi](https://github.com/beamivalice/sushi) (MLX), then Qwen3.8-Flash-Next on llama.cpp and on [oMLX](https://github.com/jundot/omlx) (MLX), and Inkling-Small on oMLX. Nov 18–20 added Strata's settings on oMLX (a thinking budget and greedy decoding), 60-problem LiveCodeBench runs, Laguna S 2.1 and the [Splash](https://github.com/incoai/splash) engine; Nov 20 added DeepSeek V4.1 Flash on oMLX 0.8.0, Nov 21 a recheck of oMLX's native kernels, Nov 23–24 flint on Splash with several agents and Ripple's DFlash2 drafter, Nov 24–25 Splash 1.7.2 with Inkling 2 Mini, and Dec 3–7 Qwen4-35B-A3B, GLM-5.3-Flash at 4 bits and the first Terminal-Bench 2 runs. The numbers are in [RESULTS-mac.md](RESULTS-mac.md); [ANALYSIS-compare.md](ANALYSIS-compare.md) sets them against the R9700. Last updated 2026-12-07.
 
-> **[Dec 1–2](#dec-12-dwarfstar-dspark-and-mxfp4) is the newest:** DwarfStar's DSpark drafter makes DeepSeek V4 Flash slower, and the MXFP4 build is 2% faster but scores lower, so ai-swap keeps ds4-q4; DeepSeek V4.1 Flash no longer loads and is dropped for now. **[Nov 24–25](#nov-2425-splash-172-and-inkling-2-mini):** Inkling 2 Mini on Splash 1.7.2 matches flint's LiveCodeBench score and joins ai-swap as a second executor, but stays 2–3 problems behind qwen3.8-27b at 64k and 128k; flint stays on 1.7.0. **[Nov 23–24](#nov-2324-flint-moves-to-splash-ripples-drafter):** flint moves to Splash in ai-swap, flint on the 60-problem LiveCodeBench, and Ripple's DFlash2 drafter (1.4–1.9× on one request, no change batched). **[Nov 20](#nov-20-deepseek-v41-omlxs-kernels-inkling-2):** DeepSeek V4.1 Flash, oMLX's native kernels, and why Inkling 2 Small doesn't run here. **Section 0 (Nov 18–20)** changed the picks in section 4. Section 1 covers LiveCodeBench at 64k and 128k, plus later runs: Qwen3.8-Flash-Next on llama.cpp and oMLX, Inkling-Small on oMLX, [Ripple-65B Preview](#ripple-65b-preview), the [oMLX verdict](#should-we-lean-on-omlx) with its 6-bit check, and the [terminal suite](#tool-calling-the-terminal-suite). Sections 2–3 are from the first (32k) sweep; section 4 has the picks. The kernels stay (rechecked Nov 21). What's next is in [section 3](#3-what-to-run-next-on-this-machine).
+> **[Dec 3–7](#dec-37-qwen4-glm-53-flash-at-4-bits-terminal-bench-2) is the newest:** on Terminal-Bench 2, tuned Flash-Next scores 86.7% and nothing else passes 67%, so it now also takes long agent tasks; flint drops to 40% there and is for short, well-scoped tasks; Qwen4-35B-A3B is fast but not a pick; GLM-5.3-Flash at 4 bits is no longer weak, only slow and long-winded. **[Dec 1–2](#dec-12-dwarfstar-dspark-and-mxfp4):** DwarfStar's DSpark drafter makes DeepSeek V4 Flash slower, and the MXFP4 build is 2% faster but scores lower, so ai-swap keeps ds4-q4; DeepSeek V4.1 Flash no longer loads and is dropped for now. **[Nov 24–25](#nov-2425-splash-172-and-inkling-2-mini):** Inkling 2 Mini on Splash 1.7.2 matches flint's LiveCodeBench score and joins ai-swap as a second executor, but stays 2–3 problems behind qwen3.8-27b at 64k and 128k; flint stays on 1.7.0. **[Nov 23–24](#nov-2324-flint-moves-to-splash-ripples-drafter):** flint moves to Splash in ai-swap, flint on the 60-problem LiveCodeBench, and Ripple's DFlash2 drafter (1.4–1.9× on one request, no change batched). **[Nov 20](#nov-20-deepseek-v41-omlxs-kernels-inkling-2):** DeepSeek V4.1 Flash, oMLX's native kernels, and why Inkling 2 Small doesn't run here. **Section 0 (Nov 18–20)** changed the picks in section 4. Section 1 covers LiveCodeBench at 64k and 128k, plus later runs: Qwen3.8-Flash-Next on llama.cpp and oMLX, Inkling-Small on oMLX, [Ripple-65B Preview](#ripple-65b-preview), the [oMLX verdict](#should-we-lean-on-omlx) with its 6-bit check, and the [terminal suite](#tool-calling-the-terminal-suite). Sections 2–3 are from the first (32k) sweep; section 4 has the picks. The kernels stay (rechecked Nov 21). What's next is in [section 3](#3-what-to-run-next-on-this-machine).
 
 **In short:**
 
+- **Tuned Qwen3.8-Flash-Next is the best agent here by a wide margin** (Dec 6). On 30 Terminal-Bench 2 tasks it passed 26 (86.7%); ds4-q4 passed 20, GLM-5.3-Flash 19, Qwen4 17–18 and flint 12. It now covers long agent tasks as well as hard problems and planning.
+- **flint is for short, well-scoped tasks.** It still scores 94.4% on terminal-x3, but only 40% on Terminal-Bench 2, where it worked through hundreds of steps on 13 tasks without finishing.
+- **Qwen4-35B-A3B is fast and mid-pack, not a pick** (Dec 4–6). 180 tok/s at 8k on oMLX 0.8.5 and 94–98% on terminal-x3, but 43–53% on LiveCodeBench at 64k and 57–60% on Terminal-Bench 2. The scores agree across llama.cpp and oMLX, three quants and both reasoning efforts, so the model is the limit, not the engines.
+- **GLM-5.3-Flash at 4 bits is no longer weak, only slow and wordy** (Dec 4–5). 80.0% on LiveCodeBench at 128k (63.3% for the 2.4-bit sushi build), 96.3% terminal-x3 and 63.3% Terminal-Bench 2, but 64 tok/s, ~155 GB and 6 answers still cut off at 128k. Its chat template defaults to `reasoning_effort` Max, which is a likely cause of the length.
 - **Inkling 2 Mini on Splash 1.7.2 is a second fast executor** (Nov 25). At medium effort it scored 70.0% on the 60 at 64k (flint's score) and 98.1% on terminal-x3 in 5 minutes, at 135 tok/s at 8k and 267 in total with 8 in flight, from ~20 GB. That's half flint's speed and four times what the R9700 gets from llama.cpp. ai-swap serves it on demand as `inkling-2-mini`, beside flint (98.1% on terminal-x3 through ai-swap). It doesn't replace qwen3.8-27b for hard problems: 63.3% at 64k and 76.7% at 128k on the 30, against 67–73% and 83–87%, but in under an hour where qwen3.8-27b takes about five.
 - **ai-swap's flint now runs on Splash** (Nov 24). It stays ahead of oMLX with several agents at once: 453 tok/s in total with 8 in flight against 358, 263 tok/s alone against 161, and 0.11 s to the first token at 1k against 0.37. Same LiveCodeBench score with bf16 activations. oMLX stays configured as `flint-omlx`.
 - **flint is the fast pick, not the strong one:** 70.0% on the 60 at 64k (42 of 60), against 88% for tuned Flash-Next and ThinkingCap on the same problems.
@@ -18,7 +22,7 @@ The first sweep on the Mac Studio (Apple M5 Ultra, 256 GB unified memory), Nov 3
 - **The 32k budget was hiding most of the differences.** Every model except MiMo gained 3–7 problems at 64k. The 32k ranking was mostly a ranking of who finished thinking in time.
 - **qwen3.8-27b is a slow thinker, not a weak one: 86.7% at 128k** (12 of 15 hard problems), up from 70.0% at 64k and 56.7% at 32k. A 17.5 GB dense model ties DeepSeek at 2 bits once it has room, but its answers average 39k tokens and the run took 5 hours.
 - **flint is the best value:** 80.0% at 64k in 79 minutes, from a ~20 GB model. The DeepSeek builds take 174–230 minutes for 3–4 more problems.
-- **GLM-5.3-Flash and MiMo-V2.6-Flash are verbose and weaker.** Even at 128k they score 63–70%, with 5–8 answers still cut off and 48–55k-token answers on average. Neither is worth running here for coding.
+- **GLM-5.3-Flash (2.4-bit sushi build) and MiMo-V2.6-Flash are verbose and weaker.** Even at 128k they score 63–70%, with 5–8 answers still cut off and 48–55k-token answers on average. Neither is worth running here for coding.
 - **Qwen3.8-Flash-Next's sushi gap is the engine, not the model.** On llama.cpp it scored **76.7% at 64k**, against 63–70% on sushi and 83.3% on Strata (R9700). Its answers average 29k tokens on llama.cpp and 7k on sushi: sushi makes the model think about a quarter as long. llama.cpp needs the room, though: at 32k it scored 53.3% with 14 of 30 answers cut off.
 - **oMLX is the engine to lean on here.** On flint, qwen3.8-27b and Qwen3.8-Flash-Next it matched llama.cpp's LiveCodeBench scores within noise (a possible ~3-point loss, likely the quant), finished 64k runs 1.3–2.1× sooner, and batched best: flint reached 351 tok/s in total with 8 requests in flight, against 220 on llama.cpp. A 6-bit rerun of qwen3.8-27b showed the earlier hint of a ~3-point loss was noise (37 of 60 solved, against 36 at 4 bits and 38 on llama.cpp). See [Should we lean on oMLX?](#should-we-lean-on-omlx).
 - **Inkling-Small (Thinking Machines, 276B / 12B active) runs well on oMLX: 70.0% at both 32k and 64k,** with concise 13–16k-token answers, nothing cut off at 64k, and 63 tok/s at 8k. A solid mid-pack model, below flint and the DeepSeek builds. It was the warm-up for Inkling 2 Small: its weights are out (Nov 17), a partial llama.cpp run scored 70% at 32k with attention on the CPU, and the oMLX run waits for oMLX 0.8.0.
@@ -29,6 +33,39 @@ The first sweep on the Mac Studio (Apple M5 Ultra, 256 GB unified memory), Nov 3
 - **No throttling.** macOS logged no thermal or performance warnings over about 70 hours of near-continuous load, and llama-bench speeds before and after long runs agree within 2%.
 
 ---
+
+## Dec 3–7: Qwen4, GLM-5.3-Flash at 4 bits, Terminal-Bench 2
+
+Queues `mac-queue-qwen4.sh`, `mac-queue-omlx-qwen4.sh`, `mac-queue-glm53-q4.sh`, `mac-queue-tbench2.sh` and `mac-queue-tbench2-picks.sh`.
+
+**A new suite: Terminal-Bench 2.** `tbench2` runs 30 medium and hard tasks from [Terminal-Bench 2](https://www.tbench.ai/) through its own harness, [Harbor](https://github.com/harbor-framework/harbor), with Harbor's terminus-2 agent. The tasks' amd64 containers run on mini-ubuntu2 (a Docker context), so both machines use the same images. Time limits are 3× the tasks' own, which assume frontier API speeds. Five tasks whose reference solutions fail in this setup are left out. Each score is ±9 points (one standard error).
+
+The first runs lost tasks to a harness bug: the OpenAI client gives up on a request after 600 s and LiteLLM resends it, so long thinking turns were cut off and restarted every 10 minutes. `request_timeout` (default 3600 s) fixed it; Qwen4 and the picks were rerun with it.
+
+| Model (engine) | TB2 | timeouts | min | terminal-x3 | LCB best | tok/s @8k |
+|---|---:|---:|---:|---:|---:|---:|
+| **Flash-Next, tuned** (oMLX) | **86.7%** | 8 | 356 | 98.1% | 90.0% at 32k | 126 |
+| ds4-q4 (DwarfStar) | 66.7% | 18 | 456 | 100% | 93.3% at 64k | 56 |
+| GLM-5.3-Flash oQ4e (oMLX 0.8.5) | 63.3% | 9 | 383 | 96.3% | 80.0% at 128k | 64 |
+| Qwen4-35B-A3B UD-Q8_K_XL (llama.cpp) | 60.0% | 13 | 436 | 98.1% | 53.3% at 64k | 103 |
+| Qwen4-35B-A3B oQ8e (oMLX 0.8.5) | 60.0% | 11 | 409 | 94.4% | 43.3% at 64k | 180 |
+| Qwen4-35B-A3B, low effort (llama.cpp) | 56.7% | 9 | 368 | — | — | — |
+| flint bf16 (Splash) | 40.0% | 13 | 396 | 94.4%* | 66.7% at 32k | 260 |
+
+\*through ai-swap. "Timeouts" counts tasks that hit the time limit, including a few that passed anyway.
+
+- **Terminal-Bench 2 separates models that terminal-x3 can't.** Everything here scores 94–100% on terminal-x3; on Terminal-Bench 2 they spread from 40% to 87%. The tasks take hours, so they reward a model that converges on a plan.
+- **flint's misses are churn, not speed.** At 260 tok/s it's the fastest model here, but on its 13 timeouts it took 80–340 steps and wrote 160k–1.1M tokens per task without finishing. It is fine for short, well-scoped edits (terminal-x3), not for open-ended multi-hour work.
+- **ds4-q4 is slow but persistent:** 18 tasks ran into the time limit and 20 passed. It stays the second opinion.
+
+**Qwen4-35B-A3B** (Qwen, Dec 2026: MoE with 3B active, a 20.5B per-layer n-gram table and an MTP head). UD-Q8_K_XL on llama.cpp with `--ple`, and oQ8e-mtp on oMLX 0.8.5 (which needed `xgrammar` installed in its venv).
+
+- **Fast:** 103 tok/s at 8k on llama.cpp, 180 on oMLX, and 214 in total on oMLX with 4 in flight at 1k.
+- **Mid-pack on quality:** 98.1% / 94.4% on terminal-x3, but 53.3% / 43.3% on LiveCodeBench at 64k, below every pick (80–93%). Its misses are ordinary mistakes (off-by-one, edge cases), not garbage, and it thinks at length (25–30k-token turns).
+- **Low effort doesn't help:** 56.7% on Terminal-Bench 2 against 60.0% at the default (high), on the same tasks give or take two. The R9700 showed the same.
+- **Not an engine problem, most likely.** Two engines and three quants agree within noise. The one untested suspect is the n-gram table, which both engines added this week; a check against Hugging Face transformers on the BF16 weights would settle it.
+
+**GLM-5.3-Flash at 4 bits** (oQ4e-mtp on oMLX 0.8.5, ~155 GB), to see whether the 2.4-bit sushi build explained its weak score. It did, mostly: **80.0% at 128k** against 63.3%, with 6 answers still cut off (8 before), plus 96.3% terminal-x3 and 63.3% Terminal-Bench 2. It decodes at 64 tok/s (72 on code) and the 128k LiveCodeBench run took 4.7 hours. Its chat template sets `reasoning_effort` to **Max** unless a request asks for `high` or `low`, and every run so far used the default. That is the obvious next experiment: `high`, `low`, and oMLX's `thinking_budget`, the settings that took Flash-Next from 50% to 90% at 32k.
 
 ## Dec 1–2: DwarfStar DSpark and MXFP4
 
@@ -522,7 +559,7 @@ Updated Nov 22. Done since the first sweep: the 60-problem runs (ds4-q4 86.7% at
 2. **Arete-27B** (NousResearch's Qwen3.8-27B fine-tune, 16.8 GB, in `~/models-pending/`). It has the same base as ThinkingCap, so LCB-60 at 64k and `terminal-x3` show whether it's a second ThinkingCap. It fits the R9700 too.
 3. ~~Splash with several agents~~ *Done Nov 23: Splash keeps its lead at 8 in flight, and ai-swap's flint moved to it ([Nov 23–24](#nov-2324-flint-moves-to-splash-ripples-drafter)).* Next: **Hy4-Flash** on oMLX 0.8.3 (upgrade, recheck Flash-Next's score, then speed, `terminal-x3` and LCB-60 at 64k), mainly as a research and document model.
 4. **AesCode-32B** (in `~/models-pending/`). It generates HTML from a prompt and an image, so it's a speed and smoke test rather than a LiveCodeBench run.
-5. **GLM-5.3-Flash at 4 bits** (~155 GB), to see whether the 2.4-bit sushi build explains its weak score. Not during an ai-factory run: it pushes other models out of ai-swap.
+5. ~~GLM-5.3-Flash at 4 bits~~ *Done Dec 5: 80.0% at 128k, so the 2.4-bit quant was most of it.* Next: GLM at `reasoning_effort` high and low, and with a thinking budget, to cut its answer length. Then the new reasoning suites (`gpqa`, `aime`) on the picks.
 6. **Smaller checks:** `llama-bench -d 8192` for qwen3.8-27b (the drafter's long-context drop), sushi 1.5.0, and the monthly disk-wear check (`smartctl`; next one about Dec 6).
 
 [TODO.md](TODO.md#mac-studio-future) has the details.
@@ -531,10 +568,10 @@ Updated Nov 22. Done since the first sweep: the 60-problem runs (ds4-q4 86.7% at
 
 | role | pick | why |
 |---|---|---|
-| Hard problems | **Qwen3.8-Flash-Next on oMLX, tuned** (greedy + 24,576-token thinking budget, as ai-swap now serves it) | 90.0% on the 30 at 32k in 46 min, 53 of 60 at 32k in 87 min; ties ds4-q4 on the 60 at 64k in 45% of the time; 98.1% on terminal-x3. 108 GB. |
-| Second opinion, escalation | **DeepSeek V4 Flash on DwarfStar (ds4-q4)** | 86.7% on the 60 at 64k (93.3% on the 30), 100% on terminal-x3, but 4× slower than tuned Flash-Next. A different model, so it fails on different problems. Give it a 64k output budget. |
+| Hard problems, planning, long agent tasks | **Qwen3.8-Flash-Next on oMLX, tuned** (greedy + 24,576-token thinking budget, as ai-swap now serves it) | 90.0% on the 30 at 32k in 46 min, 53 of 60 at 32k in 87 min; ties ds4-q4 on the 60 at 64k in 45% of the time; 98.1% on terminal-x3; **86.7% on Terminal-Bench 2**, 20 points ahead of anything else. 108 GB. |
+| Second opinion, escalation | **DeepSeek V4 Flash on DwarfStar (ds4-q4)** | 86.7% on the 60 at 64k (93.3% on the 30), 100% on terminal-x3, 66.7% on Terminal-Bench 2, but 4× slower than tuned Flash-Next. A different model, so it fails on different problems. Give it a 64k output budget. |
 | Hard problems, small footprint | **qwen3.8-27b** (oMLX or llama.cpp) | 83–87% at 128k from 17.5 GB, but 39k-token answers; give it a 128k budget. oMLX doubles generation at 8k. The 4-bit oQ4e is enough; 6 bits added nothing. |
-| Strong and fast, executors | **flint on Splash** (ai-swap's `flint` since Nov 24) | 70.0% on the 60 at 64k (77–80% on the 30); 263 tok/s alone and 453 tok/s in total with 8 in flight, 0.11 s to first token. 94.4% on terminal-x3 through ai-swap in 3.6 min (oMLX: 96.3% in 7.3). Fallback: `flint-omlx` (161 / 358 tok/s). |
+| Fast executors, short tasks | **flint on Splash** (ai-swap's `flint` since Nov 24) | 70.0% on the 60 at 64k (77–80% on the 30); 263 tok/s alone and 453 tok/s in total with 8 in flight, 0.11 s to first token. 94.4% on terminal-x3 through ai-swap in 3.6 min (oMLX: 96.3% in 7.3), but 40% on Terminal-Bench 2: give it scoped steps, not open-ended multi-hour tasks. Fallback: `flint-omlx` (161 / 358 tok/s). |
 | Second executor | **Inkling 2 Mini on Splash 1.7.2** (ai-swap's `inkling-2-mini`, on demand, since Nov 25) | 70.0% on the 60 at 64k (flint's score), 98.1% terminal-x3 in 5 min; 135 tok/s at 8k and 267 in total with 8 in flight, from ~20 GB. A different model at flint's level. |
 | Fastest, interactive | **Qwen3.8-Flash-Next on oMLX** | 102 tok/s at 8k (up to 154 with MTP for single requests), 2.0 s TTFT, and the hard-problem quality above once tuned. MTP off when several agents share it. |
 | Worth watching | Splash for Flash-Next | Flash-Next at oMLX's quality with 40% shorter LiveCodeBench runs. flint already runs on Splash in ai-swap. |
@@ -542,6 +579,8 @@ Updated Nov 22. Done since the first sweep: the 60-problem runs (ds4-q4 86.7% at
 | Worth watching | Inkling-Small (oMLX) | 70% at 32k and 64k with short answers; below flint. Inkling 2 Small doesn't fit in memory here. |
 | Not recommended | Laguna S 2.1 (oMLX) | 50.0% at 64k, 96.3% terminal-x3, 62 tok/s |
 | Worth watching | Ripple-65B Preview (llama.cpp) | 100% on terminal-x3 and 76.7% at 64k, but ~22 tok/s (29–41 with its DFlash2 drafter on llama.cpp master) and ~40 tok/s in total however many requests; flint does the same job 5–9× faster. |
-| Not recommended | GLM-5.3-Flash, MiMo-V2.6-Flash | 63–70% even at 128k, with 48–55k-token answers |
+| Worth watching | GLM-5.3-Flash at 4 bits (oMLX 0.8.5) | 80.0% at 128k, 96.3% terminal-x3, 63.3% Terminal-Bench 2, but 64 tok/s, ~155 GB and very long answers at its default Max effort. Retest at lower effort. |
+| Not recommended | Qwen4-35B-A3B (llama.cpp or oMLX) | Fast (103–180 tok/s at 8k) with good tool use, but 43–53% on LiveCodeBench at 64k and 57–60% on Terminal-Bench 2. |
+| Not recommended | MiMo-V2.6-Flash, GLM-5.3-Flash at 2.4 bits (sushi) | 63–70% even at 128k, with 48–55k-token answers |
 
 DeepSeek V4.1 and Inkling 2 Small are now settled (Nov 20), and neither changes the picks.

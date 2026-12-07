@@ -1,9 +1,11 @@
 # Analysis of the October 2026 runs
 
-An analysis of the first full sweep: 10 models on the R9700 (32 GB, llama.cpp b11850 on Vulkan), quick profile on Oct 23 and overnight profile (terminal-x3 + LiveCodeBench) on Oct 23–24, plus the follow-up runs of Oct 25–26 (fixed terminal task, ROCm comparison, baselines, LiveCodeBench at 64k, a Strata re-run and qwen3.8 at medium reasoning effort), DeepSeek V4 Flash on Oct 27–30, and ThinkingCap at its base model's quant on Oct 30–31. Last updated 2026-11-25; the Nov 20–21 runs, Inkling 2 Mini (Nov 21–22, retuned Nov 23–24, on Strata Nov 24–25) and the Radiance evaluation (Nov 21–22) are in their own sections below. The numbers are in [RESULTS.md](RESULTS.md). Open work is tracked in [TODO.md](TODO.md).
+An analysis of the first full sweep: 10 models on the R9700 (32 GB, llama.cpp b11850 on Vulkan), quick profile on Oct 23 and overnight profile (terminal-x3 + LiveCodeBench) on Oct 23–24, plus the follow-up runs of Oct 25–26 (fixed terminal task, ROCm comparison, baselines, LiveCodeBench at 64k, a Strata re-run and qwen3.8 at medium reasoning effort), DeepSeek V4 Flash on Oct 27–30, and ThinkingCap at its base model's quant on Oct 30–31. Last updated 2026-12-07; Qwen4-35B-A3B and Terminal-Bench 2 (Dec 4–6), Caveling-2-Mini (Dec 1–2), the Nov 20–21 runs, Inkling 2 Mini (Nov 21–22, retuned Nov 23–24, on Strata Nov 24–25) and the Radiance evaluation (Nov 21–22) are in their own sections below. The numbers are in [RESULTS.md](RESULTS.md). Open work is tracked in [TODO.md](TODO.md).
 
 **In short:**
 
+- **Terminal-Bench 2 is too long for this card** (Dec 4–6). ThinkingCap, the main-agent pick, passed 11 of 30 tasks (36.7%), with 13 out of time at ~53 tok/s; Qwen4-35B-A3B passed 15–16. On the Mac, tuned Flash-Next passes 26. Keep ThinkingCap for interactive work and send long, multi-hour agent tasks to the Mac.
+- **Qwen4-35B-A3B is not a pick here.** 92.6% terminal-x3 and 60.0% on LiveCodeBench at 64k, against ThinkingCap's 98.1% and 80%, and its llama.cpp ROCm build crashed twice near the end of long runs.
 - The rankings are mostly what we expected.
 - Two benchmark problems distorted the top of the table, and both are now dealt with:
   - One terminal task was broken, capping everyone at 94.4%. With it fixed, **Strata and qwen3.8-27b score 100%** on terminal-x3 and ThinkingCap 98.1%. The suite is now saturated at the top and needs harder tasks.
@@ -17,6 +19,23 @@ An analysis of the first full sweep: 10 models on the R9700 (32 GB, llama.cpp b1
 - **Radiance, a second engine, runs the 27B 2–4× faster at the same or better quality, and batches.** Its own IQ4R container generates 78.7 tok/s at 8k (llama.cpp 52.5), reads prompts 3× faster, decodes 246 tok/s in total across 8 requests (llama.cpp barely gains from parallel requests), and scores 80% on LiveCodeBench-60 at 64k in 145 min. Flash-Next on Radiance is 5× slower than strata (13.5 tok/s against 67.8 at 8k); the experts it streams over the x4 link hold it back.
 
 ---
+
+## Dec 4–6: Qwen4-35B-A3B and Terminal-Bench 2
+
+Queues `queues/r9700-qwen4.sh`, `r9700-tbench2.sh`, `r9700-evening.sh` and `r9700-qwen4-low.sh`. Qwen4-35B-A3B (MoE, 3B active, with a 20.5B per-layer n-gram table and an MTP head) ran as Unsloth's UD-Q4_K_XL on llama.cpp with the n-gram table in system RAM (`--ple`) and the MTP draft on.
+
+| | qwen4-35b-a3b | thinkingcap-qwen3.8-27b |
+|---|---|---|
+| terminal-x3 | 92.6% in 7 min | 98.1% in 17.5 min |
+| LiveCodeBench at 64k | 60.0% (6 cut off) | 80.0% |
+| Terminal-Bench 2 (30 tasks) | 50.0% (high), 53.3% (low) | 36.7% |
+| Terminal-Bench 2 timeouts | 14 / 13 | 13 |
+| Speed | 58 tok/s with a 64k prompt; 81 tok/s in total with 4 in flight | 53 tok/s at 8k |
+
+- **Terminal-Bench 2** is the new `tbench2` suite: 30 medium and hard tasks from the official benchmark, run through its Harbor harness with containers on mini-ubuntu2 and 3× the tasks' time limits ([ANALYSIS-mac.md](ANALYSIS-mac.md#dec-37-qwen4-glm-53-flash-at-4-bits-terminal-bench-2) has the setup). Each score is ±9 points. Most failures here are timeouts: the tasks take hours, and at 50–60 tok/s with four running at once, both models run out of time.
+- **Qwen4 crashed llama.cpp twice** (a segfault in `libamdhip64.so.7`), both near the end of long default-effort runs. The first LiveCodeBench run lost 18 of 30 answers and was rerun; the Terminal-Bench 2 run lost 4 tasks, scored as failures (15 of the 26 that finished passed). The low-effort run didn't crash.
+- **Low effort makes no difference** on Terminal-Bench 2 (16 against 15 passes), as on the Mac.
+- **Qwen4 isn't a pick:** faster than ThinkingCap but 20 points lower on LiveCodeBench, and the Mac's runs on two other engines put it in the same place, so it's the model.
 
 ## Dec 1–2: Caveling-2-Mini
 
@@ -476,11 +495,11 @@ Not worth the time: more HumanEval+ (every model scores 95–100%), and more run
 
 ## 3. Which models to use, and for what
 
-Recommendations for this machine (R9700 32 GB, 90 GB RAM, ai-swap), based on the current numbers and the caveats above. Updated Nov 22 with the 60-problem LiveCodeBench runs, Radiance and Inkling 2 Mini (Inkling retuned Nov 24):
+Recommendations for this machine (R9700 32 GB, 90 GB RAM, ai-swap), based on the current numbers and the caveats above. Updated Nov 22 with the 60-problem LiveCodeBench runs, Radiance and Inkling 2 Mini (Inkling retuned Nov 24), and Dec 7 with Terminal-Bench 2:
 
 | role | recommendation | why | runner-up |
 |---|---|---|---|
-| **Main coding agent** (Claude Code via `claude-local`, opencode, pi) | **ThinkingCap** (thinkingcap-qwen3.8-27b) | 98.1% terminal-x3 with the fewest turns (5.6), 88.3% on LCB-60 at 64k (80% on the 30), level with Strata, no bad tool calls, and ~30% fewer tokens than its base. Set the client's max output to 64k or more. | qwen3.8-27b |
+| **Main coding agent** (Claude Code via `claude-local`, opencode, pi) | **ThinkingCap** (thinkingcap-qwen3.8-27b) | 98.1% terminal-x3 with the fewest turns (5.6), 88.3% on LCB-60 at 64k (80% on the 30), level with Strata, no bad tool calls, and ~30% fewer tokens than its base. Set the client's max output to 64k or more. Only 36.7% on Terminal-Bench 2, mostly out of time: send long, multi-hour agent tasks to the Mac's tuned Flash-Next (86.7%). | qwen3.8-27b |
 | **Hard algorithmic problems, "think harder" escalation** | **strata** | 83.3% on both the 30 and the 60, never cut off, and the 60 in 218 min against ThinkingCap's 465: level on quality, so the case for it is time. But it's slow to read prompts and needs ~60 GB RAM and the whole GPU, so use it for batch jobs or stubborn problems, not as the always-on agent. | ThinkingCap with a 64k budget |
 | **One-shot code generation** (write this function or script, no tool loop) | **gemma-4-26b** | 67–73% LCB with the shortest answers (17k tokens) and the fastest runs (1.4 h for 30 problems at 64k, vs 4.5 h for ThinkingCap). Use ThinkingCap instead when the problem is hard. | flint |
 | **Fast all-round coder** (good quality, high throughput) | **flint** | Good at everything: 94.4% terminal, 63.3% LCB, 2,650 tok/s prompt processing, 79 tok/s generation, never ran out of turns. The best choice when qwen3.8's ~52 tok/s feels slow. | qwen3.6-35b-a3b |
@@ -490,6 +509,7 @@ Recommendations for this machine (R9700 32 GB, 90 GB RAM, ai-swap), based on the
 | **Small, background model** (titles, summaries, classification) | **gemma-4-e4b** (keep) | Fastest prompt processing measured (2.0 s to first token at 8k) and 85 tok/s, with 100% on HumanEval. Too weak for agent work (3 of 6 quick terminal tasks), which isn't its job. | — |
 
 **Retire or skip:**
+- **qwen4-35b-a3b**: 92.6% terminal-x3 and 60.0% LCB at 64k, below ThinkingCap on both, and its llama.cpp build crashes on long runs ([Dec 4–6](#dec-46-qwen4-35b-a3b-and-terminal-bench-2)).
 - **qwen3-coder-30b**: superseded on every metric except raw prompt speed.
 - **laguna-xs-2.1**: the weakest of the 2026 models, even when it finishes thinking. Revisit only if poolside ships an update.
 - **nemotron-bolt**: a good agent (92.6%), but it's the slowest llama.cpp model (45.7 tok/s at 8k) and took twice as long as Flint on terminal-x3 (85 vs 44 minutes) for a slightly lower score.
