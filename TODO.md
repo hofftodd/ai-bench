@@ -1,6 +1,6 @@
 # TODO
 
-Open work, known caveats in the current results, and ideas we deliberately left for later. Last reviewed 2026-11-21.
+Open work, known caveats in the current results, and ideas we deliberately left for later. Last reviewed 2026-12-07.
 
 ## Done: the Oct 25–26 queue
 
@@ -114,6 +114,15 @@ A second engine on the R9700: C++/HIP, its own `.rad` containers, request batchi
 - [ ] `terminal-text` hasn't been run. It would show whether any model's terminal failures come from llama-swap's tool-call parsing rather than the model itself.
 
 ## Mac Studio (future)
+
+- [x] **Qwen4-35B-A3B on both machines** (Dec 4–6): not a pick. Mac: 53.3% / 43.3% LCB at 64k (llama.cpp UD-Q8_K_XL / oMLX oQ8e), 60% Terminal-Bench 2; R9700: 60.0% LCB at 64k, 50% Terminal-Bench 2. Low effort changes nothing.
+- [x] **GLM-5.3-Flash at 4 bits** (oMLX 0.8.5 oQ4e, Dec 4–5): 80.0% LCB at 128k (2.4-bit sushi: 63.3%), 96.3% terminal-x3, 63.3% Terminal-Bench 2, 64 tok/s.
+- [x] **Terminal-Bench 2 suite** (`tbench`, Dec 3–7) and baselines for the Mac picks: Flash-Next tuned 86.7%, ds4-q4 66.7%, flint 40%.
+- [ ] **GLM-5.3-Flash at lower effort.** Its template defaults to `reasoning_effort` Max; try `high` and `low` (`chat_template_kwargs`) and oMLX's `thinking_budget` on `livecodebench` at 32k and `terminal-x3`.
+- [ ] **Reasoning suites on the picks:** `gpqa` (GPQA Diamond) and `aime` (2025 + 2026) on both machines. Both pass smoke tests; GPQA's CSV is in `~/.cache/aibench/datasets/` on both.
+- [ ] **Qwen4 reference check** (optional): next-token probabilities from llama.cpp against Hugging Face transformers on the BF16 weights (~110 GB), to rule out an engine bug in the new n-gram table.
+- [ ] **R9700: Qwen4 crashes llama.cpp** (`libamdhip64.so.7` segfault near the end of long default-effort runs, twice). Try without the MTP draft or on a newer ROCm before using it there.
+- [ ] **Inkling 2 Mini and qwen3.8-27b on Terminal-Bench 2**, the two Mac picks not yet run on it.
 
 - [x] **flint on Splash with several agents** (queue 25, 2026-11-23): 453 against oMLX's 358 tok/s in total at 8 in flight. ai-swap's `flint` moved to Splash on 2026-11-24 (`flint-omlx` kept). flint on LCB-60 at 64k: 70.0%.
 - [x] **Ripple DFlash2 drafter** (queue 26, 2026-11-24): b12192 aborted on load; on llama.cpp master (`~/src/llama.cpp-1124`, `metal-1124`) with Ricursive's drafter converted there, 41.3 / 28.8 tok/s at 512 / 8k against 21.8 / 21.1, and no gain with 8 in flight (39.5 vs 39.6). Still not a pick.

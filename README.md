@@ -3,7 +3,8 @@
 aibench measures how well local LLMs work on this machine, a Radeon AI PRO R9700 (32 GB, llama.cpp on Vulkan). It answers two questions about each model:
 
 - **How fast is it?** Prompt processing and generation speed in tokens per second, time to first token, and throughput with several requests at once.
-- **How good is it at coding?** HumanEval+, MBPP+, LiveCodeBench, and an agentic shell benchmark where the model uses `bash` in a sandbox to finish real tasks.
+- **How good is it at coding?** HumanEval+, MBPP+, LiveCodeBench, an agentic shell benchmark where the model uses `bash` in a sandbox to finish real tasks, and Terminal-Bench 2's hours-long tasks through its own harness.
+- **How well does it reason?** GPQA Diamond (graduate science) and AIME (competition math); new suites, not yet run across the models.
 
 Every result also records peak VRAM, average GPU power and energy used, plus the exact server build and command line, so runs can be compared later.
 
@@ -103,7 +104,7 @@ It's published at **[hofftodd.github.io/ai-bench](https://hofftodd.github.io/ai-
 |---|---|---|
 | **backend** | something that serves models | `openai` (any OpenAI-compatible server), `llama-swap`, `llama-server` (aibench starts and stops it), `process` (any engine aibench starts and stops, such as Strata, vLLM or SGLang), `ollama` |
 | **model** | a model on a backend, with its own sampling params, `max_tokens` and server args | — |
-| **suite** | one benchmark with its settings | `throughput`, `llama-bench`, `humaneval-plus`, `mbpp-plus`, `livecodebench`, `code-jsonl`, `terminal` |
+| **suite** | one benchmark with its settings | `throughput`, `llama-bench`, `humaneval-plus`, `mbpp-plus`, `livecodebench`, `code-jsonl`, `terminal`, `tbench`, `gpqa`, `aime` |
 | **profile** | a named list of suites | — |
 | **hardware** | a label for the box, driver and build a run was made on | — |
 
@@ -145,6 +146,18 @@ The harness passes all 542 reference solutions, but expect small differences fro
   - `avg turns`, `hit max turns`: how long the model took, and how often it ran out of turns.
 - `repeats: 3` (the `terminal-x3` suite) runs each task three times. Sampling makes single runs noisy, and `pass ±` gives the standard error.
 - Run `terminal-text` (commands in ```bash blocks instead of tool calls) next to `terminal` to tell a weak model apart from a server that can't parse its tool calls.
+
+**Terminal-Bench 2** (`tbench`, the `tbench2` suite)
+- Real [Terminal-Bench 2](https://www.tbench.ai/) tasks through the benchmark's own harness, [Harbor](https://github.com/harbor-framework/harbor) (`uv tool install harbor`), with its `terminus-2` agent calling the model under test. The task's own tests score the container.
+- `tbench2` is 30 medium and hard tasks run once each; `tbench2-all` is all 58 that work here. Five tasks whose reference solutions fail in this setup are left out.
+- The tasks' amd64 containers run on the Docker context in `docker_context` (mini-ubuntu2), so both machines use the same images. `timeout_multiplier: 3.0` stretches the tasks' time limits, which assume frontier API speeds; `request_timeout` (3600 s) keeps long thinking turns from being cut off and retried by the OpenAI client.
+- Metrics: `pass` (with `pass ±`, about ±9 points on 30 tasks), `timeouts` (tasks that hit the time limit), `agent errors` and `wall`. Containers that never started are reported as harness errors and left out of the score.
+- These tasks take hours, so they separate models that terminal-x3 can't: everything above 94% on terminal-x3 spreads from 37% to 87% here.
+
+**Reasoning** (`gpqa`, `aime`; new, not yet run on the full sets)
+- `gpqa`: GPQA Diamond, 198 graduate-level physics, chemistry and biology multiple-choice questions, with OpenAI simple-evals' prompt. Each repeat shuffles the choices (the same way for every model). The dataset is gated: accept its terms at huggingface.co/datasets/Idavidrein/gpqa and log in with `hf auth login`.
+- `aime`: AIME 2025 and 2026 (60 problems, integer answers), with MathArena's prompt and `\boxed{}` extraction. 2026 postdates most training data. `repeats` averages out sampling luck on so few problems.
+- Metrics: `pass` with `pass ±` (standard error over questions), per-domain or per-year pass rates, `all repeats` (questions right every time), `no answer` and `truncated`.
 
 **Every suite** also records `peak vram`, `avg power` and `energy`, from amdgpu sysfs or nvidia-smi.
 

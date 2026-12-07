@@ -17,7 +17,8 @@ outputs:
       role: Main coding agent
       note: >-
         98.1% terminal-x3 with the fewest turns, 80% LCB at 64k, no bad tool calls, ~30% fewer tokens than its base.
-        Set the client's max output to 64k or more.
+        Set the client's max output to 64k or more. Only 36.7% on Terminal-Bench 2, 13 of 30 tasks out of time:
+        at ~53 tok/s it is too slow for long multi-hour tasks here; hand those to the Mac.
     - model: strata
       role: Hard problems, escalation
       note: >-
@@ -81,6 +82,17 @@ backends:
     port: 5897
     args: [--n-gpu-layers, 99, --threads, 16, --flash-attn, auto, --jinja, --cache-type-k, q8_0, --cache-type-v, q8_0,
            -c, 262144, --device, ROCm0, -ub, 128]
+    pre: ['curl -s -H "X-AI-Swap-Lock: $AI_SWAP_LOCK" -H "Authorization: Bearer $AI_SWAP_API_KEY" http://localhost:8080/unload']
+
+  # llama.cpp master 7a7142b20 (~/src/llama.cpp-qwen4, ROCm, 2026-12-04): has Qwen4 (#33626) and --ple. ai-swap's
+  # llama.cpp flags (q8_0 KV, 256k pool, -ub 128); -ot keeps Qwen4's n-gram table in system RAM, so only the
+  # core weights take VRAM. Model, table and MTP draft come from each model.
+  llamacpp-qwen4:
+    type: llama-server
+    binary: ~/src/llama.cpp-qwen4/build-rocm/bin/llama-server
+    port: 5898
+    args: [--n-gpu-layers, 99, --threads, 16, --flash-attn, auto, --jinja, --cache-type-k, q8_0, --cache-type-v, q8_0,
+           -c, 262144, --device, ROCm0, -ub, 128, -ot, per_layer_token_embd=CPU]
     pre: ['curl -s -H "X-AI-Swap-Lock: $AI_SWAP_LOCK" -H "Authorization: Bearer $AI_SWAP_API_KEY" http://localhost:8080/unload']
 
   # Avalon (llama.cpp fork for Qwen3.8-Flash-Next, https://github.com/freriadoc/Avalon), built for gfx1201
@@ -282,6 +294,31 @@ models:
       min_p: 0.0
       extra_body: {chat_template_kwargs: {reasoning_effort: medium}}
 
+  # Qwen4-35B-A3B (Alibaba, 2026-12-03): 35B MoE with 3B active, plus a 20.5B per-layer n-gram table and a
+  # 1-layer MTP head; thinks at reasoning_effort high by default (sent nothing, so high), the model card's thinking
+  # sampling. Unsloth's UD-Q4_K_XL core (24.7 GB, on the card) with the Q8_0 n-gram table instead of its own IQ4_NL
+  # (--ple, 21.8 GB in RAM; RMSE 0.005 against 0.076), and the Q8_0 MTP head as a 3-token draft (the HF blog's setting).
+  qwen4-35b-a3b:
+    backend: llamacpp-qwen4
+    id: qwen4-35b-a3b
+    gguf: ~/models/qwen4-35b-a3b/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+    max_tokens: 32768
+    params: {temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0.0}
+    args: [--ple, /home/thoffman/models/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file,
+           --spec-type, draft-mtp, --spec-draft-n-max, 3, --n-gpu-layers-draft, 99,
+           --model-draft, /home/thoffman/models/qwen4-35b-a3b/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf]
+  # The same at reasoning_effort low (Qwen4's default is high): at high its tbench2 turns ran 25-30k thinking tokens,
+  # so tasks ran out of time at local speeds.
+  qwen4-35b-a3b-low:
+    backend: llamacpp-qwen4
+    id: qwen4-35b-a3b
+    gguf: ~/models/qwen4-35b-a3b/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+    max_tokens: 32768
+    params: {temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0.0, extra_body: {chat_template_kwargs: {reasoning_effort: low}}}
+    args: [--ple, /home/thoffman/models/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file,
+           --spec-type, draft-mtp, --spec-draft-n-max, 3, --n-gpu-layers-draft, 99,
+           --model-draft, /home/thoffman/models/qwen4-35b-a3b/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf]
+
   # ThinkingCap at reasoning_effort medium (TODO: does it keep its terminal-x3 score with less thinking,
   # as qwen3.8-27b-medium did: 92.6% in 11.7 min?). Sent per request, like qwen3.8-27b-medium.
   thinkingcap-qwen3.8-27b-medium:
@@ -437,6 +474,53 @@ suites:
   mbpp:
     type: mbpp-plus
     concurrency: 4
+  tbench2-smoke:              # two quick Terminal-Bench 2 tasks, to check the Harbor setup end to end
+    type: tbench
+    dataset: terminal-bench@2.0
+    tasks: [fix-git, log-summary-date-ranges]
+    docker_context: mini-ubuntu2
+    concurrency: 2
+  # Terminal-Bench 2.0 through Harbor's terminus-2 agent (suite type tbench), for headroom above terminal-x3 and
+  # terminal-hard: frontier agents solve under 65%. Containers run on mini-ubuntu2 (x86, the tasks' official amd64
+  # images) whichever machine serves the model. Agent time limits x3 for local speeds. Tasks: the 63 of 68
+  # candidates whose reference solution passed there on 2026-12-04 (21 VM/large-download/long-build tasks never
+  # tried), minus the 4 easy ones and crack-7z-hash (an 18-minute brute force). Left out for good: build-pmars and
+  # build-cython-ext (their installs fail against today's package mirrors), tune-mjcf and largest-eigenval (speed
+  # tests that depend on the shared host's load), protein-assembly (its reference solver is random and failed).
+  # tbench2 takes 16 hard + 14 medium of them.
+  tbench2:
+    type: tbench
+    dataset: terminal-bench@2.0
+    docker_context: mini-ubuntu2
+    concurrency: 4
+    timeout_multiplier: 3.0
+    tasks: [cancel-async-tasks, circuit-fibsqrt, configure-git-webserver, dna-assembly, feal-linear-cryptanalysis,
+            fix-code-vulnerability, llm-inference-batching-scheduler, make-mips-interpreter,
+            model-extraction-relu-logits, password-recovery, path-tracing, path-tracing-reverse, polyglot-rust-c,
+            regex-chess, sparql-university, write-compressor,
+            custom-memory-heap-crash, db-wal-recovery, extract-elf, git-leak-recovery, git-multibranch,
+            headless-terminal, kv-store-grpc, log-summary-date-ranges, pypi-server, query-optimize, regex-log,
+            sanitize-git-repo, schemelike-metacircular-eval, sqlite-db-truncate]
+  tbench2-all:                # all 58 medium and hard tasks that work here, for a tighter margin
+    type: tbench
+    dataset: terminal-bench@2.0
+    docker_context: mini-ubuntu2
+    concurrency: 4
+    timeout_multiplier: 3.0
+    tasks: [bn-fit-modify, cancel-async-tasks, circuit-fibsqrt, configure-git-webserver, dna-assembly,
+            extract-moves-from-video, feal-differential-cryptanalysis, feal-linear-cryptanalysis,
+            fix-code-vulnerability, llm-inference-batching-scheduler, make-mips-interpreter,
+            model-extraction-relu-logits, password-recovery, path-tracing, path-tracing-reverse, polyglot-rust-c,
+            regex-chess, sparql-university, write-compressor,
+            adaptive-rejection-sampler, break-filter-js-from-html, chess-best-move, code-from-image,
+            constraints-scheduling, custom-memory-heap-crash, db-wal-recovery, distribution-search, dna-insert,
+            extract-elf, filter-js-from-html, financial-document-processor, gcode-to-text, git-leak-recovery,
+            git-multibranch, headless-terminal, kv-store-grpc, large-scale-text-editing, log-summary-date-ranges,
+            mailman, merge-diff-arc-agi-task, modernize-scientific-stack, multi-source-data-merger,
+            nginx-request-logging, openssl-selfsigned-cert, polyglot-c-py, portfolio-optimization,
+            pypi-server, pytorch-model-cli, pytorch-model-recovery, query-optimize, raman-fitting, regex-log,
+            sanitize-git-repo, schemelike-metacircular-eval, sqlite-db-truncate, sqlite-with-gcov,
+            vulnerable-secret, winning-avg-corewars]
   humaneval-quick:
     type: humaneval-plus
     limit: 40
@@ -513,6 +597,23 @@ suites:
     repeats: 3
     concurrency: 3
     max_turns: 30
+  # Science and math reasoning (answer-only, no code runs). GPQA is gated: accept the terms at
+  # huggingface.co/datasets/Idavidrein/gpqa (the token in ~/.cache/huggingface/token is used).
+  gpqa:                       # GPQA Diamond, 198 questions once (±3.5 points)
+    type: gpqa
+    max_tokens_override: 32768
+    concurrency: 4            # 4 x ~34k fits the 262k shared KV pool
+  gpqa-x4:                    # four passes with the choices reshuffled each time (±2 points), for close calls
+    type: gpqa
+    repeats: 4
+    max_tokens_override: 32768
+    concurrency: 4
+  aime:                       # AIME 2025 + 2026 (60 problems) twice; 2026 postdates most training data
+    type: aime
+    years: [2025, 2026]
+    repeats: 2
+    max_tokens_override: 65536
+    concurrency: 3            # 3 x ~66k, as livecodebench-64k
 
 profiles:
   quick: [speed-quick, humaneval-quick, terminal-quick]
