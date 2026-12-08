@@ -244,6 +244,24 @@ models:
     # 4 slots x 135,168: room for a 128k answer plus its prompt in each (llama-server splits ctx over slots)
     args: [--ctx-size, 540672, --model-draft, ~/models/qwen3.8-27b/MTP/mtp-Qwen3.8-27B-Q4_0.gguf,
            --spec-type, draft-mtp]
+  # Tuning: MTP draft length (llama.cpp's default against 2, 4 and 6 tokens). Speculative decoding doesn't change
+  # the output, so only speed suites. Run by queues/vacation-mac.sh.
+  qwen3.8-27b-mtp2: &q27-mtp
+    backend: metal
+    id: qwen3.8-27b
+    gguf: ~/models/qwen3.8-27b/Qwen3.8-27B-UD-Q4_K_XL.gguf
+    max_tokens: 32768
+    params: {temperature: 0.6, top_p: 0.95, top_k: 20}
+    args: [--ctx-size, 540672, --model-draft, ~/models/qwen3.8-27b/MTP/mtp-Qwen3.8-27B-Q4_0.gguf,
+           --spec-type, draft-mtp, --spec-draft-n-max, 2]
+  qwen3.8-27b-mtp4:
+    <<: *q27-mtp
+    args: [--ctx-size, 540672, --model-draft, ~/models/qwen3.8-27b/MTP/mtp-Qwen3.8-27B-Q4_0.gguf,
+           --spec-type, draft-mtp, --spec-draft-n-max, 4]
+  qwen3.8-27b-mtp6:
+    <<: *q27-mtp
+    args: [--ctx-size, 540672, --model-draft, ~/models/qwen3.8-27b/MTP/mtp-Qwen3.8-27B-Q4_0.gguf,
+           --spec-type, draft-mtp, --spec-draft-n-max, 6]
 
   # Ripple-65B Preview (Ricursive, Nov 2026): 65B dense, Apache-2.0, post-trained for agentic coding.
   # AtomicChat's imatrix AD-Q4_K_M (40.4 GB). Ricursive publishes no sampling defaults; these are ours.
@@ -692,6 +710,20 @@ models:
     gguf: ~/models/omlx-085
     max_tokens: 32768
     params: {temperature: 1.0, top_p: 0.95}
+  # The same at reasoning_effort high and low (its chat template defaults to Max, the likely cause of its long
+  # answers); TODO "GLM-5.3-Flash at lower effort". Run by queues/vacation-mac.sh.
+  omlx085-glm-5.3-flash-oq4e-mtp-high:
+    backend: omlx-085
+    id: glm-5.3-flash-oq4e-mtp
+    gguf: ~/models/omlx-085
+    max_tokens: 32768
+    params: {temperature: 1.0, top_p: 0.95, extra_body: {chat_template_kwargs: {reasoning_effort: high}}}
+  omlx085-glm-5.3-flash-oq4e-mtp-low:
+    backend: omlx-085
+    id: glm-5.3-flash-oq4e-mtp
+    gguf: ~/models/omlx-085
+    max_tokens: 32768
+    params: {temperature: 1.0, top_p: 0.95, extra_body: {chat_template_kwargs: {reasoning_effort: low}}}
 
 suites:                     # copied from bench.yaml so the settings match exactly
   speed-quick:
@@ -846,6 +878,21 @@ suites:                     # copied from bench.yaml so the settings match exact
     prompt_tokens: [512, 4096]
     gen_tokens: [128]
     args: [-ngl, 99, -fa, "on"]
+  # Tuning (TODO "Tuning phase"): KV cache f16 against q8_0 at depth, raw llama.cpp, no server.
+  kernels-kv-f16:
+    type: llama-bench
+    binary: ~/.local/bin/llama-bench
+    prompt_tokens: [512]
+    gen_tokens: [128]
+    depth: [0, 8192, 32768]
+    args: [-ngl, 99, -fa, "on", -ctk, f16, -ctv, f16]
+  kernels-kv-q8:
+    type: llama-bench
+    binary: ~/.local/bin/llama-bench
+    prompt_tokens: [512]
+    gen_tokens: [128]
+    depth: [0, 8192, 32768]
+    args: [-ngl, 99, -fa, "on", -ctk, q8_0, -ctv, q8_0]
 
 profiles:
   mac: [speed-quick, humaneval-quick, livecodebench, kernels]   # kernels last: llama-bench stops the server

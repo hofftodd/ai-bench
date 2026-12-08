@@ -307,6 +307,15 @@ models:
     args: [--ple, /home/thoffman/models/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file,
            --spec-type, draft-mtp, --spec-draft-n-max, 3, --n-gpu-layers-draft, 99,
            --model-draft, /home/thoffman/models/qwen4-35b-a3b/MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf]
+  # The same without the MTP draft (TODO "R9700: Qwen4 crashes llama.cpp": the libamdhip64 segfault came near the end
+  # of long default-effort runs with the draft on). Run by queues/vacation-r9700.sh.
+  qwen4-35b-a3b-nomtp:
+    backend: llamacpp-qwen4
+    id: qwen4-35b-a3b
+    gguf: ~/models/qwen4-35b-a3b/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+    max_tokens: 32768
+    params: {temperature: 1.0, top_p: 0.95, top_k: 20, min_p: 0.0}
+    args: [--ple, /home/thoffman/models/qwen4-35b-a3b/engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file]
   # The same at reasoning_effort low (Qwen4's default is high): at high its tbench2 turns ran 25-30k thinking tokens,
   # so tasks ran out of time at local speeds.
   qwen4-35b-a3b-low:
@@ -579,6 +588,21 @@ suites:
     prompt_tokens: [512, 4096]
     gen_tokens: [128]
     args: [-ngl, 99, -fa, "on", -dev, Vulkan1]
+  # Tuning (TODO "Tuning phase"): KV cache f16 against q8_0 at depth, raw llama.cpp, no server.
+  kernels-kv-f16:
+    type: llama-bench
+    binary: ~/.local/bin/llama-bench
+    prompt_tokens: [512]
+    gen_tokens: [128]
+    depth: [0, 8192, 32768]
+    args: [-ngl, 99, -fa, "on", -dev, Vulkan1, -ctk, f16, -ctv, f16]
+  kernels-kv-q8:
+    type: llama-bench
+    binary: ~/.local/bin/llama-bench
+    prompt_tokens: [512]
+    gen_tokens: [128]
+    depth: [0, 8192, 32768]
+    args: [-ngl, 99, -fa, "on", -dev, Vulkan1, -ctk, q8_0, -ctv, q8_0]
   kernels-rocm:               # the same on the HIP build of the same llama.cpp release
     type: llama-bench
     binary: ~/src/llama.cpp-b11850/build-rocm/bin/llama-bench
