@@ -671,6 +671,22 @@ models:
     <<: *omlx084-ds41
     id: deepseek-v4.1-flash-oq25h-mtp-a8
 
+  # DeepSeek V4.1 Flash 1017 against 1214 (2026-12-14: same architecture, new post-training for tool calling and
+  # agents) on oMLX 0.8.5, at the same quant: 1017 is Jundot's oQ2.5h-mtp above, 1214 is mlx-community's
+  # oQ2.5e-mtp (oQe rather than oQh, but the same split: 196 GiB language model, 114 GiB 4-bit Engram, 7.5 GiB MTP
+  # head, 343 GB on disk; queues/mac-download-ds41-1214.sh). Engram on the SSD, MTP off and the aggressive guard,
+  # as on Nov 20. 1017 stopped loading on Nov 28 (0.8.0 and 0.8.4), so queues/vacation-mac.sh step 8 smoke-tests
+  # each first and skips one that won't load.
+  omlx085-deepseek-v4.1-flash-1017:
+    <<: *omlx-ds41
+    backend: omlx-085
+    gguf: ~/models/omlx-085
+  omlx085-deepseek-v4.1-flash-1214:
+    <<: *omlx-ds41
+    backend: omlx-085
+    id: deepseek-v4.1-flash-1214-oq25e
+    gguf: ~/models/omlx-085
+
   # Qwen4-35B-A3B (Alibaba, 2026-12-03): 35B MoE with 3B active, plus a 20.5B per-layer n-gram table and a
   # 1-layer MTP head; thinks at reasoning_effort high by default (sent nothing, so high). The model card's thinking
   # sampling. q8kxl: Unsloth's UD-Q8_K_XL (its table at Q8_0) on llama.cpp with the MTP head as a 3-token draft
