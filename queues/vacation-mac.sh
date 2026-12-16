@@ -12,6 +12,9 @@
 # 5. GLM-5.3-Flash at reasoning_effort high and low: livecodebench + terminal-x3                   ~10 h
 # 6. Tuning: KV cache f16 vs q8_0 (llama-bench at depth); MTP draft length 2/4/6 on qwen3.8-27b    ~12 h
 # 7. Gaps: Flash-Next on Splash with 4-8 agents at once (speed-concurrent-eos)                     ~1 h
+# 8. DeepSeek V4.1 Flash 1214 against 1017, the same 2.5-bit quant on oMLX 0.8.5: speed, LCB-60 at
+#    64k, terminal-x3, tbench2. Each is smoke-tested first and skipped if it won't load.            ~30 h
+#    Needs queues/mac-download-ds41-1214.sh run before leaving.
 cd "${0:A:h}/.."
 mkdir -p logs
 START=${START:-"2026-12-16 12:00"}
@@ -34,6 +37,16 @@ run() {   # model suite est_hours [log suffix]
   done
   wait $pid
   log "$m $s exit $? ($(grep -a -o -E '(pass@1|pass)=[0-9.]+%' $f | tail -1))"
+}
+setting() {   # model-id key=json... in ~/.omlx/model_settings.json (shared by every oMLX install)
+  python3 - "$@" <<'PY'
+import json, sys, os
+p = os.path.expanduser("~/.omlx/model_settings.json")
+d = json.load(open(p)); m = d["models"].setdefault(sys.argv[1], {})
+for kv in sys.argv[2:]:
+    k, v = kv.split("=", 1); m[k] = json.loads(v)
+json.dump(d, open(p, "w"), indent=2)
+PY
 }
 smoke() {
   uv run aibench -c bench-mac.yaml run -m $1 -s humaneval-quick -n 2 --no-dashboard > logs/mac-$1-smoke.log 2>&1 \
@@ -74,4 +87,15 @@ for m in qwen3.8-27b qwen3.8-27b-mtp2 qwen3.8-27b-mtp4 qwen3.8-27b-mtp6; do
 done
 # 7
 run splash-qwen3.8-flash-next speed-concurrent-eos 1
+# 8 (1214 first, as it's the new one; Engram tables on the SSD and MTP off, as in the Nov 20 runs of 1017)
+for v in 1214 1017; do
+  m=omlx085-deepseek-v4.1-flash-$v
+  if [[ $v == 1214 ]]; then id=deepseek-v4.1-flash-1214-oq25e; else id=deepseek-v4.1-flash-oq25h; fi
+  if [[ ! -e ~/models/omlx-085/$id ]]; then log "skip $m (~/models/omlx-085/$id missing)"; continue; fi
+  setting $id deepseek_v41_engram_ssd_offload=true mtp_enabled=false
+  if smoke $m; then
+    log "$m smoke ok"
+    run $m speed-quick-eos 1;  run $m livecodebench-60-64k 4;  run $m terminal-x3 1;  run $m tbench2 9
+  else log "$m smoke FAILED (see logs/mac-$m-smoke.log)"; fi
+done
 log "queue vacation done"
